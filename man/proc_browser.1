@@ -1,0 +1,111 @@
+.TH PROC_BROWSER 1 "September 2025" "Process Browser" "User Commands"
+
+.SH NAME
+proc_browser \- interactive Linux process browser and monitor
+
+.SH SYNOPSIS
+.B proc_browser
+.br
+.B proc_browser
+.BI \-p " PID"
+.br
+.B proc_browser
+.BI \-k " PID"
+.br
+.B proc_browser
+.BI \-K " PID"
+.br
+.B proc_browser
+.B \-\-tui
+.br
+.B proc_browser
+.B \-\-help
+
+.SH DESCRIPTION
+proc_browser is a lightweight, high-performance Linux utility for monitoring
+and managing running processes. It reads process information directly from the
+Linux /proc pseudo-filesystem and does not rely on heavy external dependencies.
+
+The program provides both a command-line interface suitable for scripting
+and an interactive ncurses-based TUI for real-time monitoring, sorting,
+filtering, and process control.
+
+.SH OPTIONS
+.TP
+.B
+(no arguments)
+Display a tabular list of all running processes.
+
+.TP
+.BI \-p " PID"
+Show detailed information about the specified process, including PID, PPID,
+state, memory usage (RSS), and CPU time.
+
+.TP
+.BI \-k " PID"
+Send SIGTERM (polite termination) to the specified process.
+
+.TP
+.BI \-K " PID"
+Send SIGKILL (force termination) to the specified process.
+
+.TP
+.B \-\-tui
+Start the interactive ncurses-based TUI mode.
+
+.TP
+.B \-\-help
+Display a short usage message.
+
+.SH TUI DESCRIPTION
+The TUI mode provides a real-time view of running processes with automatic
+refresh (approximately 1 Hz). Processes can be navigated, sorted, filtered,
+and terminated directly from the interface.
+
+.SH TUI CONTROLS
+.TP
+.B s
+Cycle sorting mode (PID \[->] PPID \[->] RSS \[->] NAME \[->] CPU).
+
+.TP
+.B f
+Enable filter mode. Filter processes by name or PID.
+
+.TP
+.B k
+Terminate the selected process by sending SIGTERM (signal 15).
+
+.TP
+.B K
+Force kill the selected process by sending SIGKILL (signal 9).
+
+.TP
+.B Up / Down
+Scroll the process list.
+
+.TP
+.B Enter
+Confirm current action (apply filter or confirm kill).
+
+.TP
+.B Esc
+Cancel input or clear the active filter.
+
+.TP
+.B q
+Quit the TUI and restore terminal state.
+
+.SH FILES
+.TP
+.B /proc
+Linux process information pseudo-filesystem.
+
+.SH NOTES
+This program is designed for Linux systems. Functionality depends on the
+availability and permissions of the /proc filesystem.
+
+.SH AUTHOR
+Developed by 1ASPER for educational purposes.
+
+.SH SEE ALSO
+top(1), htop(1), ps(1), proc(5)

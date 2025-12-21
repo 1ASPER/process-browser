@@ -144,6 +144,15 @@ Show help:
 
 ---
 
+### Manual Page
+
+The project includes a Unix manual page:
+
+```bash
+man ./man/proc_browser.1
+```
+
+
 ## Testing
 
 The project includes a suite of unit and integration tests.
@@ -161,6 +170,7 @@ This script will:
 - Check for memory leaks using `valgrind` (if installed).
 
 ---
+
 
 ## Project Structure
 
