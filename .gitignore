@@ -1,4 +1,14 @@
-.idea
-.editorconfig
-.vscode
+proc_browser
+run_unit_tests
 
+build/
+*.o
+*.obj
+
+.vscode/
+.DS_Store
+.idea/
+*.swp
+
+.clang-format
+.editorconfig

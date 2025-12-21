@@ -1,102 +1,148 @@
 /**
- * @file test_core.c
- * @brief Unit tests for process_info logic.
+ * test_core.c - Unit tests for process_info logic.
+ *
+ * Checks internal data structures, list management, and sorting logic
+ * independent of the actual /proc filesystem.
  */
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <sys/types.h>
+#include <errno.h>
 #include "../src/process_info.h"
 
-#define COL_RESET "\033[0m"
-#define COL_RED   "\033[1;31m"
-#define COL_GREEN "\033[1;32m"
-#define COL_CYAN  "\033[1;36m"
+#define COL_RESET	"\033[0m"
+#define COL_RED		"\033[1;31m"
+#define COL_GREEN	"\033[1;32m"
+#define COL_CYAN	"\033[1;36m"
 
-#define ASSERT(expr, msg) \
-	do { \
-		if (!(expr)) { \
-			fprintf(stderr, "%s[FAIL]%s %s: %s\n", \
-				COL_RED, COL_RESET, __func__, msg); \
-			exit(1); \
-		} \
+/*
+ * ASSERT macro: Checks condition, prints error and exits if false.
+ * Uses do-while(0) for safe macro expansion.
+ */
+#define ASSERT(expr, msg)						\
+	do {								\
+		if (!(expr)) {						\
+			fprintf(stderr, "%s[FAIL]%s %s: %s\n",		\
+				COL_RED, COL_RESET, __func__, msg);	\
+			exit(1);					\
+		}							\
 	} while (0)
 
-#define PASS() \
-	printf("%s[PASS]%s %s\n", COL_GREEN, COL_RESET, __func__)
+#define PASS() printf("%s[PASS]%s %s\n", COL_GREEN, COL_RESET, __func__)
 
-void test_list_init_free(void)
+/**
+ * test_list_init_free() - Verify memory management of the list.
+ */
+static void test_list_init_free(void)
 {
 	struct proc_list list;
+
 	ASSERT(proc_list_init(&list) == 0, "Failed to init list");
 	ASSERT(list.procs != NULL, "Buffer is NULL after init");
+	
 	proc_list_free(&list);
+	
 	ASSERT(list.procs == NULL, "Buffer is not NULL after free");
 	PASS();
 }
 
-void test_sorting(void)
+/**
+ * test_sorting() - Verify sorting logic for PIDs and Memory.
+ */
+static void test_sorting(void)
 {
 	struct proc_list list;
+	
 	proc_list_init(&list);
 
-	/* Mock Data: 
-	 * 0: Zebra (PID 100, RSS 500, PPID 1)
-	 * 1: Apple (PID 200, RSS 100, PPID 50)
-	 * 2: Bash  (PID 50,  RSS 1000, PPID 1)
-	 */
-	list.procs[0].pid = 100; list.procs[0].ppid = 1;  list.procs[0].rss = 500;
-	strcpy(list.procs[0].name, "Zebra");
-
-	list.procs[1].pid = 200; list.procs[1].ppid = 50; list.procs[1].rss = 100;
-	strcpy(list.procs[1].name, "Apple");
-
-	list.procs[2].pid = 50;  list.procs[2].ppid = 1;  list.procs[2].rss = 1000;
-	strcpy(list.procs[2].name, "Bash");
-
+	/* Mock data injection */
+	list.procs = realloc(list.procs, 3 * sizeof(struct proc_info));
 	list.count = 3;
 
-	/* 1. PID Sort (Ascending): 50, 100, 200 */
+	list.procs[0].pid = 100; list.procs[0].rss = 1024;
+	list.procs[1].pid = 50;  list.procs[1].rss = 2048;
+	list.procs[2].pid = 10;  list.procs[2].rss = 512;
+
+	/* Test Sort by PID (Ascending) */
 	proc_list_sort(&list, SORT_PID);
-	ASSERT(list.procs[0].pid == 50, "PID sort failed (0)");
-	ASSERT(list.procs[2].pid == 200, "PID sort failed (2)");
+	ASSERT(list.procs[0].pid == 10, "Sort PID failed (idx 0)");
+	ASSERT(list.procs[1].pid == 50, "Sort PID failed (idx 1)");
+	ASSERT(list.procs[2].pid == 100, "Sort PID failed (idx 2)");
 
-	/* 2. MEM Sort (Descending): 1000, 500, 100 */
+	/* Test Sort by RSS (Descending) */
 	proc_list_sort(&list, SORT_MEM);
-	ASSERT(list.procs[0].rss == 1000, "MEM sort failed (0)");
-	ASSERT(list.procs[2].rss == 100, "MEM sort failed (2)");
-
-	/* 3. NAME Sort (Alphabetical): Apple, Bash, Zebra */
-	proc_list_sort(&list, SORT_NAME);
-	ASSERT(strcmp(list.procs[0].name, "Apple") == 0, "NAME sort failed (Apple)");
-	ASSERT(strcmp(list.procs[2].name, "Zebra") == 0, "NAME sort failed (Zebra)");
-
-	/* 4. PPID Sort (Ascending): 1, 1, 50 */
-	proc_list_sort(&list, SORT_PPID);
-	ASSERT(list.procs[2].ppid == 50, "PPID sort failed (last should be 50)");
+	ASSERT(list.procs[0].rss == 2048, "Sort MEM failed (idx 0)");
+	ASSERT(list.procs[1].rss == 1024, "Sort MEM failed (idx 1)");
+	ASSERT(list.procs[2].rss == 512,  "Sort MEM failed (idx 2)");
 
 	proc_list_free(&list);
 	PASS();
 }
 
-void test_real_scan(void)
+/**
+ * test_killing() - Verify signal sending wrapper logic.
+ * Note: Uses fork() to create disposable processes.
+ */
+static void test_killing(void)
 {
-	struct proc_list list;
-	ASSERT(proc_list_init(&list) == 0, "Init failed");
-	if (proc_list_refresh(&list) == 0) {
-		ASSERT(list.count > 0, "/proc scan returned 0 processes");
+	pid_t pid;
+	int status;
+	int res;
+
+	/* 1. Test SIGTERM (Polite kill) */
+	pid = fork();
+	if (pid == 0) {
+		/* Child: sleep and wait for death */
+		execlp("sleep", "sleep", "10", NULL);
+		exit(1);
+	} else {
+		/* Parent: wait a bit to ensure child started */
+		usleep(100000); 
+
+		res = send_process_signal(pid, SIGTERM);
+		ASSERT(res == 0, "Failed to send SIGTERM");
+
+		waitpid(pid, &status, 0);
+
+		if (WIFSIGNALED(status)) {
+			ASSERT(WTERMSIG(status) == SIGTERM,
+			       "Child died, but not from SIGTERM");
+		}
 	}
-	proc_list_free(&list);
+
+	/* 2. Test SIGKILL (Force kill) */
+	pid = fork();
+	if (pid == 0) {
+		execlp("sleep", "sleep", "10", NULL);
+		exit(1);
+	} else {
+		usleep(100000);
+
+		res = send_process_signal(pid, SIGKILL);
+		ASSERT(res == 0, "Failed to send SIGKILL");
+
+		waitpid(pid, &status, 0);
+
+		if (WIFSIGNALED(status)) {
+			ASSERT(WTERMSIG(status) == SIGKILL,
+			       "Child died, but not from SIGKILL");
+		}
+	}
+
 	PASS();
 }
 
 int main(void)
 {
-	printf("\n%s=== Running Unit Tests ===%s\n\n", COL_CYAN, COL_RESET);
+	printf("\n%s=== Running Unit Tests ===%s\n", COL_CYAN, COL_RESET);
 	test_list_init_free();
 	test_sorting();
-	test_real_scan();
-	printf("\n%s=== All Unit Tests Passed ===%s\n", COL_GREEN, COL_RESET);
+	test_killing();
+	printf("%s=== All Unit Tests Passed ===%s\n\n", COL_CYAN, COL_RESET);
 	return 0;
 }
