@@ -52,7 +52,7 @@ sudo apt update && sudo apt install -y build-essential libncurses-dev
 #### Build
 
 ```bash
-git clone https://github.com/programming-fundamentals-nup-2025/examproject1-1ASPER
+git clone https://github.com/1ASPER/process-browser
 cd process-browser
 make
 ```
